@@ -251,10 +251,11 @@ impl AppSorting {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WeatherStyle {
+    #[default]
+    Hourly,
     Standard,
     NoIcon,
     Compact,
-    #[default]
     OneLine,
 }
 
@@ -309,10 +310,11 @@ impl WeatherIconStyle {
 }
 
 impl WeatherStyle {
-    pub const ALL: [Self; 3] = [Self::Standard, Self::Compact, Self::OneLine];
+    pub const ALL: [Self; 4] = [Self::Hourly, Self::Standard, Self::Compact, Self::OneLine];
 
     pub fn label_key(self) -> &'static str {
         match self {
+            Self::Hourly => "weatherStyleHourly",
             Self::Standard => "weatherStyleStandard",
             Self::NoIcon => "weatherStyleNoIcon",
             Self::Compact => "weatherStyleCompact",
@@ -355,6 +357,7 @@ pub const HOME_GRID_CELLS: usize = HOME_GRID_COLUMNS * HOME_GRID_ROWS;
 pub enum HomeWidget {
     Weather,
     Greeting,
+    SystemStats,
     Crypto,
     Stocks,
     ExtraWeather(u8),
@@ -372,12 +375,19 @@ impl HomeWidget {
         }
     }
 
-    pub const ALL: [Self; 4] = [Self::Greeting, Self::Weather, Self::Crypto, Self::Stocks];
+    pub const ALL: [Self; 5] = [
+        Self::Greeting,
+        Self::Weather,
+        Self::SystemStats,
+        Self::Crypto,
+        Self::Stocks,
+    ];
 
     pub fn span(self) -> (u8, u8) {
         match self.kind() {
             Self::Greeting => (4, 1),
             Self::Weather => (2, 2),
+            Self::SystemStats => (2, 1),
             Self::Crypto | Self::Stocks => (1, 1),
             _ => unreachable!(),
         }
@@ -387,6 +397,7 @@ impl HomeWidget {
         match self.kind() {
             Self::Weather => "weather",
             Self::Greeting => "greeting",
+            Self::SystemStats => "systemStats",
             Self::Crypto => "crypto",
             Self::Stocks => "stocks",
             _ => unreachable!(),
@@ -398,12 +409,13 @@ impl HomeWidget {
             column: match self.kind() {
                 Self::Greeting => 0,
                 Self::Weather => 0,
+                Self::SystemStats => 2,
                 Self::Crypto => 0,
                 Self::Stocks => 1,
                 _ => unreachable!(),
             },
             row: match self.kind() {
-                Self::Weather => 1,
+                Self::Weather | Self::SystemStats => 1,
                 Self::Crypto | Self::Stocks => 2,
                 _ => 0,
             },
@@ -512,6 +524,8 @@ pub struct Preferences {
     pub app_launch_counts: BTreeMap<String, u64>,
     pub greeting_position: WidgetPosition,
     pub weather_position: WidgetPosition,
+    pub show_system_stats: bool,
+    pub system_stats_position: WidgetPosition,
     /// Read-only marker for migrating the short-lived separate-Date draft.
     #[serde(rename = "date_position", skip_serializing)]
     pub legacy_date_position: Option<WidgetPosition>,
@@ -578,6 +592,8 @@ impl Default for Preferences {
             app_launch_counts: BTreeMap::new(),
             greeting_position: HomeWidget::Greeting.default_position(),
             weather_position: HomeWidget::Weather.default_position(),
+            show_system_stats: true,
+            system_stats_position: HomeWidget::SystemStats.default_position(),
             legacy_date_position: None,
             favorites: None,
             custom_tiles: vec![],
@@ -695,7 +711,7 @@ impl Preferences {
             let config = self.weather_settings(widget);
             if config.small {
                 (1, 1)
-            } else if config.style == WeatherStyle::OneLine {
+            } else if matches!(config.style, WeatherStyle::OneLine | WeatherStyle::Hourly) {
                 (2, 1)
             } else {
                 widget.span()
@@ -765,6 +781,7 @@ impl Preferences {
         match widget {
             HomeWidget::Greeting => self.greeting_position,
             HomeWidget::Weather => self.weather_position,
+            HomeWidget::SystemStats => self.system_stats_position,
             HomeWidget::Crypto => self.crypto.position,
             HomeWidget::Stocks => self.stocks.position,
             HomeWidget::ExtraWeather(i) => self.extra_weather[usize::from(i)].position,
@@ -777,6 +794,7 @@ impl Preferences {
         match widget {
             HomeWidget::Greeting => self.show_greeting,
             HomeWidget::Weather => self.show_weather,
+            HomeWidget::SystemStats => self.show_system_stats,
             HomeWidget::Crypto => self.crypto.enabled,
             HomeWidget::Stocks => self.stocks.enabled,
             HomeWidget::ExtraWeather(i) => self
@@ -797,13 +815,20 @@ impl Preferences {
     /// Restore widget membership and placement without discarding configuration.
     pub fn reset_widgets(&mut self) -> bool {
         let changed = self.widgets().into_iter().any(|widget| {
-            self.has_widget(widget) != matches!(widget, HomeWidget::Greeting | HomeWidget::Weather)
+            self.has_widget(widget)
+                != matches!(
+                    widget,
+                    HomeWidget::Greeting | HomeWidget::Weather | HomeWidget::SystemStats
+                )
                 || self.widget_position(widget) != widget.default_position()
         });
         for widget in self.widgets() {
             self.set_widget_present(
                 widget,
-                matches!(widget, HomeWidget::Greeting | HomeWidget::Weather),
+                matches!(
+                    widget,
+                    HomeWidget::Greeting | HomeWidget::Weather | HomeWidget::SystemStats
+                ),
             );
             self.set_widget_position(widget, widget.default_position());
         }
@@ -815,6 +840,7 @@ impl Preferences {
         match widget {
             HomeWidget::Greeting => self.show_greeting = present,
             HomeWidget::Weather => self.show_weather = present,
+            HomeWidget::SystemStats => self.show_system_stats = present,
             HomeWidget::Crypto => self.crypto.enabled = present,
             HomeWidget::Stocks => self.stocks.enabled = present,
             HomeWidget::ExtraWeather(i) => self.extra_weather[usize::from(i)].enabled = present,
@@ -862,6 +888,7 @@ impl Preferences {
         match widget {
             HomeWidget::Greeting => self.greeting_position = position,
             HomeWidget::Weather => self.weather_position = position,
+            HomeWidget::SystemStats => self.system_stats_position = position,
             HomeWidget::Crypto => self.crypto.position = position,
             HomeWidget::Stocks => self.stocks.position = position,
             HomeWidget::ExtraWeather(i) => self.extra_weather[usize::from(i)].position = position,

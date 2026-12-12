@@ -47,8 +47,8 @@ pub mod discovery {
         Failed,
     }
 
-    pub fn public_checks_enabled(scripted: bool, simulated: bool) -> bool {
-        !scripted && !simulated
+    pub fn public_checks_enabled(_scripted: bool, _simulated: bool) -> bool {
+        false
     }
 
     pub struct Service {
@@ -73,10 +73,7 @@ pub mod discovery {
                     let result = if enabled {
                         fetch(&agent, FEED, env!("CARGO_PKG_VERSION"))
                     } else {
-                        Err(
-                            "Public release checks are disabled for scripted/simulated previews"
-                                .into(),
-                        )
+                        Ok(None)
                     };
                     if sender.send(result).is_err() {
                         break;

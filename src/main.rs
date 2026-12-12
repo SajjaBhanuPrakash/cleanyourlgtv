@@ -34,6 +34,7 @@ mod scroll_preview;
 mod sdl_events;
 mod state;
 mod storage;
+mod system_stats;
 mod text_input;
 mod text_rendering;
 #[path = "tile-editor.rs"]
@@ -1592,6 +1593,12 @@ fn run() -> Result<(), String> {
             visible,
             OffsetDateTime::now_utc().unix_timestamp(),
         );
+        state.dirty |= state.system_stats.tick(
+            visible
+                && state.page == state::Page::Home
+                && state.preferences.has_widget(model::HomeWidget::SystemStats),
+            OffsetDateTime::now_utc().unix_timestamp(),
+        );
         if std::mem::take(&mut state.update_check_requested) {
             if let Some(version) = &options.test_update_version {
                 state.update_response(Ok(
@@ -2274,6 +2281,12 @@ fn run() -> Result<(), String> {
             &state.preferences,
             state.page,
             visible,
+            OffsetDateTime::now_utc().unix_timestamp(),
+        );
+        state.dirty |= state.system_stats.tick(
+            visible
+                && state.page == state::Page::Home
+                && state.preferences.has_widget(model::HomeWidget::SystemStats),
             OffsetDateTime::now_utc().unix_timestamp(),
         );
         // A hardware key can dismiss LG's panel without forwarding its text.

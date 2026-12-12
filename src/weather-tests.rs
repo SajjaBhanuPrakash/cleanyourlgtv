@@ -15,6 +15,9 @@ fn reading() -> Reading {
         temperature: 14.2,
         code: 2,
         is_day: true,
+        high: None,
+        low: None,
+        hourly: [None; 5],
     }
 }
 fn preferences() -> Preferences {

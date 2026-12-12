@@ -120,11 +120,48 @@ pub fn format_temperature(celsius: f64, unit: Unit) -> String {
     format!("{}{}", (value + 0.5).floor() as i32, unit.symbol())
 }
 
+pub fn format_short_temperature(celsius: f64, unit: Unit) -> String {
+    let value = if unit == Unit::Fahrenheit {
+        celsius * 9. / 5. + 32.
+    } else {
+        celsius
+    };
+    format!("{}°", (value + 0.5).floor() as i32)
+}
+pub fn format_hour(hour: u8, hour_24: bool) -> String {
+    let h = hour % 24;
+    if hour_24 {
+        format!("{h:02}:00")
+    } else {
+        let (display, suffix) = match h {
+            0 => (12, "AM"),
+            1..=11 => (h, "AM"),
+            12 => (12, "PM"),
+            _ => (h - 12, "PM"),
+        };
+        format!("{display}{suffix}")
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+pub struct HourlyPoint {
+    pub hour: u8,
+    pub temperature: f64,
+    pub code: u8,
+    pub is_day: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Reading {
     pub temperature: f64,
     pub code: u8,
     pub is_day: bool,
+    #[serde(default)]
+    pub high: Option<f64>,
+    #[serde(default)]
+    pub low: Option<f64>,
+    #[serde(default)]
+    pub hourly: [Option<HourlyPoint>; 5],
 }
 impl Reading {
     pub fn valid(self) -> bool {
@@ -141,10 +178,70 @@ pub fn parse_reading(value: &Value) -> Result<Reading, String> {
         .filter(|n| n.fract() == 0. && (0.0..=99.0).contains(n));
     let day = current["is_day"].as_f64().filter(|n| *n == 0. || *n == 1.);
     if let (Some(temperature), Some(code), Some(day)) = (temperature, code, day) {
+        let high = value["daily"]["temperature_2m_max"]
+            .get(0)
+            .and_then(Value::as_f64)
+            .filter(|t| t.is_finite() && (-100.0..=70.0).contains(t));
+        let low = value["daily"]["temperature_2m_min"]
+            .get(0)
+            .and_then(Value::as_f64)
+            .filter(|t| t.is_finite() && (-100.0..=70.0).contains(t));
+        let mut hourly = [None; 5];
+        if let (Some(cur_time), Some(times), Some(temps), Some(codes), Some(days)) = (
+            current["time"].as_str(),
+            value["hourly"]["time"].as_array(),
+            value["hourly"]["temperature_2m"].as_array(),
+            value["hourly"]["weather_code"].as_array(),
+            value["hourly"]["is_day"].as_array(),
+        ) {
+            let mut slot = 0;
+            for i in 0..times.len().min(temps.len()).min(codes.len()).min(days.len()) {
+                if slot >= hourly.len() {
+                    break;
+                }
+                let Some(t_str) = times[i].as_str() else {
+                    continue;
+                };
+                if t_str <= cur_time {
+                    continue;
+                }
+                let Some(hour) = t_str.get(11..13).and_then(|s| s.parse::<u8>().ok()) else {
+                    continue;
+                };
+                if hour >= 24 {
+                    continue;
+                }
+                let Some(t) = temps[i]
+                    .as_f64()
+                    .filter(|v| v.is_finite() && (-100.0..=70.0).contains(v))
+                else {
+                    continue;
+                };
+                let Some(c) = codes[i]
+                    .as_f64()
+                    .filter(|n| n.fract() == 0. && (0.0..=99.0).contains(n))
+                else {
+                    continue;
+                };
+                let Some(d) = days[i].as_f64().filter(|n| *n == 0. || *n == 1.) else {
+                    continue;
+                };
+                hourly[slot] = Some(HourlyPoint {
+                    hour,
+                    temperature: t,
+                    code: c as u8,
+                    is_day: d == 1.,
+                });
+                slot += 1;
+            }
+        }
         let reading = Reading {
             temperature,
             code: code as u8,
             is_day: day == 1.,
+            high,
+            low,
+            hourly,
         };
         if reading.valid() {
             return Ok(reading);

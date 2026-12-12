@@ -25,6 +25,9 @@ fn configured() -> State {
             temperature: 14.2,
             code: 2,
             is_day: true,
+            high: None,
+            low: None,
+            hourly: [None; 5],
         },
     });
     state.preferences.weather_location = Some(location);
@@ -815,6 +818,7 @@ fn home_styles_share_content_and_keep_the_dock_fixed() {
         );
         let icons = weather_icons(&state);
         match style {
+            WeatherStyle::Hourly => assert_eq!(icons[0].w, 38.),
             WeatherStyle::Standard => assert_eq!(icons[0].w, 144.),
             WeatherStyle::NoIcon => assert!(icons.is_empty()),
             WeatherStyle::OneLine => {

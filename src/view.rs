@@ -1317,11 +1317,12 @@ fn brand_mark(out: &mut Scene, assets: &Assets, app: &App, rect: Rect, language:
 fn home(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     home_widgets(out, state, assets, now);
     let peek = state.preferences.app_drawer_style == crate::model::AppDrawerStyle::Tvos;
-    if peek || state.drawer_visibility > 0. {
+    let compact = state.home_dock_y() < 780.;
+    if peek || compact || state.drawer_visibility > 0. {
         let controls = out.controls.len();
         let start = out.draw.len();
         library_grid(out, state, assets);
-        if !peek {
+        if !peek && !compact {
             out.fade(start, state.drawer_content_alpha(), 1.);
         }
         // The Home peek is decorative, including while the drawer settles closed.
@@ -1374,12 +1375,20 @@ fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDate
         if !state.preferences.has_widget(widget) {
             continue;
         }
+        if widget.kind() == HomeWidget::SystemStats {
+            system_stats_widget(out, state, assets, cell);
+            continue;
+        }
         if matches!(widget.kind(), HomeWidget::Crypto | HomeWidget::Stocks) {
             market_widget(out, state, assets, widget, cell);
             continue;
         }
         if widget.kind() == HomeWidget::Weather {
             let config = state.preferences.weather_settings(widget);
+            if !config.small && config.style == crate::model::WeatherStyle::Hourly {
+                hourly_weather_widget(out, state, assets, cell, widget);
+                continue;
+            }
             if config.small
                 || (config.style == crate::model::WeatherStyle::OneLine
                     && config
@@ -1600,6 +1609,248 @@ fn market_widget(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWidg
         style,
         c(0xf5f5f5, 0.78),
         false,
+    );
+}
+
+fn hourly_weather_widget(
+    out: &mut Scene,
+    state: &State,
+    assets: &Assets,
+    cell: Rect,
+    widget: HomeWidget,
+) {
+    let language = state.preferences.language;
+    let config = state.preferences.weather_settings(widget);
+    let weather = state.widget_weather(widget);
+    let Some(place) = config.location.as_ref() else {
+        small_weather(out, state, assets, cell, widget);
+        return;
+    };
+    let Some(reading) = weather.reading(place) else {
+        small_weather(out, state, assets, cell, widget);
+        return;
+    };
+
+    out.shape(cell, 20., c(0xffffff, 0.08));
+    out.border(cell, 20., 1., c(0xffffff, 0.14));
+
+    let condition = weather::condition(reading);
+    paint_weather_icon(
+        out,
+        assets,
+        config.visible_icon_style(),
+        condition.icon,
+        Rect::new(cell.x + 18., cell.y + 12., 38., 38.),
+    );
+    let temp_x = if config.visible_icon_style() == WeatherIconStyle::None {
+        cell.x + 18.
+    } else {
+        cell.x + 62.
+    };
+    let temp_label = weather::format_temperature(reading.temperature, config.unit);
+    let (temp_label, temp_style) = assets.fit_line(
+        &temp_label,
+        text(34., 550, -0.03),
+        cell.x + 204. - temp_x,
+        18.,
+    );
+    out.text(
+        temp_label,
+        Rect::new(temp_x, cell.y + 10., cell.x + 204. - temp_x, 44.),
+        temp_style,
+        WHITE,
+        false,
+    );
+
+    let detail = if config.show_location {
+        format!("{} · {}", place.name, language.t(condition.key))
+    } else {
+        language.t(condition.key).to_owned()
+    };
+    let (detail, detail_style) = assets.fit_line(&detail, text(15., 450, 0.), 186., 12.);
+    out.text(
+        detail,
+        Rect::new(cell.x + 18., cell.y + 62., 186., 22.),
+        detail_style,
+        c(0xf5f5f5, 0.82),
+        false,
+    );
+
+    if let (Some(high), Some(low)) = (reading.high, reading.low) {
+        let range = format!(
+            "H:{}  L:{}",
+            weather::format_short_temperature(high, config.unit),
+            weather::format_short_temperature(low, config.unit)
+        );
+        let (range, range_style) = assets.fit_line(&range, text(15., 500, 0.), 186., 12.);
+        out.text(
+            range,
+            Rect::new(cell.x + 18., cell.y + 88., 186., 22.),
+            range_style,
+            c(0xf5f5f5, 0.72),
+            false,
+        );
+    }
+
+    out.shape(
+        Rect::new(cell.x + 212., cell.y + 18., 1., 92.),
+        0.,
+        c(0xffffff, 0.15),
+    );
+
+    let slot_x = cell.x + 222.;
+    let slot_w = 66.;
+    for (idx, point) in reading.hourly.iter().enumerate() {
+        let Some(point) = point else {
+            continue;
+        };
+        let x = slot_x + idx as f32 * slot_w;
+        let hour_label = weather::format_hour(point.hour, state.preferences.hour_24);
+        let (hour_label, hour_style) =
+            assets.fit_line(&hour_label, text(14., 450, 0.), slot_w - 4., 11.);
+        out.text(
+            hour_label,
+            Rect::new(x, cell.y + 14., slot_w, 20.),
+            hour_style,
+            c(0xf5f5f5, 0.72),
+            true,
+        );
+        let pt_cond = weather::condition(weather::Reading {
+            temperature: point.temperature,
+            code: point.code,
+            is_day: point.is_day,
+            high: None,
+            low: None,
+            hourly: [None; 5],
+        });
+        paint_weather_icon(
+            out,
+            assets,
+            config.visible_icon_style(),
+            pt_cond.icon,
+            Rect::new(x + (slot_w - 28.) / 2., cell.y + 44., 28., 28.),
+        );
+        let pt_temp = weather::format_short_temperature(point.temperature, config.unit);
+        let (pt_temp, pt_style) = assets.fit_line(&pt_temp, text(17., 550, 0.), slot_w - 4., 12.);
+        out.text(
+            pt_temp,
+            Rect::new(x, cell.y + 86., slot_w, 24.),
+            pt_style,
+            WHITE,
+            true,
+        );
+    }
+}
+
+fn bar_color(pct: u64) -> Color {
+    if pct >= 90 {
+        c(0xf97066, 1.)
+    } else if pct >= 75 {
+        c(0xfdb022, 1.)
+    } else {
+        c(0x32d583, 1.)
+    }
+}
+
+fn system_stats_widget(out: &mut Scene, _state: &State, assets: &Assets, cell: Rect) {
+    let stats = &_state.system_stats;
+    out.shape(cell, 20., c(0xffffff, 0.08));
+    out.border(cell, 20., 1., c(0xffffff, 0.14));
+
+    let col_w = 248.;
+    let columns = [
+        (
+            cell.x + 20.,
+            "RAM",
+            if stats.ram_total_mb > 0 {
+                format!("{} / {} MB", stats.ram_used_mb, stats.ram_total_mb)
+            } else {
+                "--".to_owned()
+            },
+            if stats.ram_total_mb > 0 {
+                format!("{} MB available", stats.ram_avail_mb)
+            } else {
+                "Unavailable".to_owned()
+            },
+            crate::system_stats::percent(stats.ram_used_mb, stats.ram_total_mb),
+            stats.ram_total_mb > 0,
+        ),
+        (
+            cell.x + 300.,
+            "STORAGE",
+            if stats.storage_total_mb > 0 {
+                format!(
+                    "{} / {}",
+                    crate::system_stats::format_gb_or_mb(stats.storage_used_mb),
+                    crate::system_stats::format_gb_or_mb(stats.storage_total_mb),
+                )
+            } else {
+                "--".to_owned()
+            },
+            if stats.storage_total_mb > 0 {
+                format!(
+                    "{} free",
+                    crate::system_stats::format_gb_or_mb(stats.storage_free_mb)
+                )
+            } else {
+                "Unavailable".to_owned()
+            },
+            crate::system_stats::percent(stats.storage_used_mb, stats.storage_total_mb),
+            stats.storage_total_mb > 0,
+        ),
+    ];
+
+    for (x, title, value, subtext, pct, valid) in columns {
+        let title_style = text(14., 600, 0.08);
+        out.text(
+            title,
+            Rect::new(x, cell.y + 14., col_w - 56., 20.),
+            title_style,
+            c(0xf5f5f5, 0.68),
+            false,
+        );
+        if valid {
+            let pct_str = format!("{pct}%");
+            let pct_style = text(14., 600, 0.);
+            let pct_w = assets.width(&pct_str, pct_style) + 2.;
+            out.text(
+                pct_str,
+                Rect::new(x + col_w - pct_w, cell.y + 14., pct_w, 20.),
+                pct_style,
+                c(0xf5f5f5, 0.78),
+                false,
+            );
+        }
+        let (val_label, val_style) = assets.fit_line(&value, text(23., 550, -0.02), col_w, 14.);
+        out.text(
+            val_label,
+            Rect::new(x, cell.y + 38., col_w, 28.),
+            val_style,
+            WHITE,
+            false,
+        );
+
+        let bar = Rect::new(x, cell.y + 72., col_w, 8.);
+        out.shape(bar, 4., c(0xffffff, 0.16));
+        if valid && pct > 0 {
+            let fill_w = (col_w * pct as f32 / 100.).max(8.).min(col_w);
+            out.shape(Rect::new(x, cell.y + 72., fill_w, 8.), 4., bar_color(pct));
+        }
+
+        let (sub_label, sub_style) = assets.fit_line(&subtext, text(14., 450, 0.), col_w, 11.);
+        out.text(
+            sub_label,
+            Rect::new(x, cell.y + 90., col_w, 20.),
+            sub_style,
+            c(0xf5f5f5, 0.72),
+            false,
+        );
+    }
+
+    out.shape(
+        Rect::new(cell.x + 284., cell.y + 18., 1., 92.),
+        0.,
+        c(0xffffff, 0.15),
     );
 }
 
@@ -1839,6 +2090,40 @@ fn weather_summary_layout_for(
             temperature: 14.2,
             code: 2,
             is_day: true,
+            high: Some(18.0),
+            low: Some(9.0),
+            hourly: [
+                Some(weather::HourlyPoint {
+                    hour: 14,
+                    temperature: 15.0,
+                    code: 1,
+                    is_day: true,
+                }),
+                Some(weather::HourlyPoint {
+                    hour: 15,
+                    temperature: 16.0,
+                    code: 0,
+                    is_day: true,
+                }),
+                Some(weather::HourlyPoint {
+                    hour: 16,
+                    temperature: 16.5,
+                    code: 2,
+                    is_day: true,
+                }),
+                Some(weather::HourlyPoint {
+                    hour: 17,
+                    temperature: 15.0,
+                    code: 3,
+                    is_day: true,
+                }),
+                Some(weather::HourlyPoint {
+                    hour: 18,
+                    temperature: 13.0,
+                    code: 2,
+                    is_day: false,
+                }),
+            ],
         })
     } else {
         place.and_then(|place| weather.reading(place))
@@ -1992,7 +2277,7 @@ fn weather_summary_layout_for(
         icon_rect.y -= offset;
         height -= offset;
     }
-    if style == WeatherStyle::OneLine && reading.is_some() {
+    if matches!(style, WeatherStyle::OneLine | WeatherStyle::Hourly) && reading.is_some() {
         let width = if preview {
             1000.
         } else {
@@ -2200,9 +2485,9 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
     };
     let offset = state.dock_y() - 164.8 + peek_offset;
     let mut y = state.drawer_grid_top();
-    // A settled Home only needs the first preview row, not offscreen app artwork.
+    // A settled Home only needs the first preview row, or more rows when widgets are compact.
     let rows = if state.page == Page::Home && state.drawer_visibility == 0. {
-        1
+        if state.home_dock_y() < 780. { 3 } else { 1 }
     } else {
         usize::MAX
     };
@@ -4517,10 +4802,10 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             actions.push((Target::AddWidget(widget), widget.key(), "grid"));
         }
     } else if let Some(widget) = widget {
-        actions.extend([
-            (Target::ConfigureWidget(widget), "configure", "settings"),
-            (Target::MoveWidget(widget), "move", "left"),
-        ]);
+        if widget.kind() != HomeWidget::SystemStats {
+            actions.push((Target::ConfigureWidget(widget), "configure", "settings"));
+        }
+        actions.push((Target::MoveWidget(widget), "move", "left"));
         if widget.kind() == HomeWidget::Weather {
             actions.push((Target::WeatherSize, "widgetSize", "grid"));
         }
@@ -5728,7 +6013,7 @@ mod tests {
                     rect.w,
                     match widget {
                         HomeWidget::Greeting => 1160.,
-                        HomeWidget::Weather => 568.,
+                        HomeWidget::Weather | HomeWidget::SystemStats => 568.,
                         _ => 272.,
                     }
                 );

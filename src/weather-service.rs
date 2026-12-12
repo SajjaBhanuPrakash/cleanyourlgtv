@@ -119,6 +119,9 @@ impl Client {
                 ("latitude", &latitude),
                 ("longitude", &longitude),
                 ("current", "temperature_2m,is_day,weather_code"),
+                ("hourly", "temperature_2m,weather_code,is_day"),
+                ("daily", "temperature_2m_max,temperature_2m_min"),
+                ("forecast_days", "2"),
                 ("temperature_unit", "celsius"),
                 ("timezone", "auto"),
             ],
@@ -343,6 +346,9 @@ mod tests {
                 temperature: 14.2,
                 code: 2,
                 is_day: true,
+                high: None,
+                low: None,
+                hourly: [None; 5],
             },
         };
         {

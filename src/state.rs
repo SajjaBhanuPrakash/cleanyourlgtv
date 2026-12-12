@@ -275,6 +275,7 @@ pub struct State {
     pub active_weather: HomeWidget,
     pub extra_weather: Vec<weather::Weather>,
     pub markets: crate::markets::Markets,
+    pub system_stats: crate::system_stats::SystemStats,
     pub page: Page,
     pub focus: Target,
     pub inventory: Inventory,
@@ -382,6 +383,7 @@ impl State {
             panel_started: None,
             weather: weather::Weather::default(),
             markets: crate::markets::Markets::default(),
+            system_stats: crate::system_stats::SystemStats::default(),
             active_weather: HomeWidget::Weather,
             widget_position_cell: 0,
             extra_weather: (0..HOME_GRID_CELLS)
@@ -678,13 +680,34 @@ impl State {
         }
     }
 
-    pub fn dock_y(&self) -> f32 {
-        let home_y = match self.preferences.app_drawer_style {
+    pub fn home_dock_y(&self) -> f32 {
+        let default_y = match self.preferences.app_drawer_style {
             // Leave 57.6px below the glass, with room for the 24px app-row peek.
             crate::model::AppDrawerStyle::Tvos => 844.,
             // Leave 48 logical pixels below the glass, including its 24px card padding.
             crate::model::AppDrawerStyle::Minimal => 853.6,
         };
+        let max_row_end = self
+            .preferences
+            .widgets()
+            .into_iter()
+            .filter(|widget| self.preferences.has_widget(*widget))
+            .map(|widget| {
+                let pos = self.preferences.widget_position(widget);
+                let (_, h) = self.preferences.widget_span(widget);
+                u16::from(pos.row) + u16::from(h)
+            })
+            .max()
+            .unwrap_or(0);
+        if max_row_end == 0 {
+            return 212.;
+        }
+        let widgets_bottom = 188. + f32::from(max_row_end) * 152. - 24.;
+        (widgets_bottom + 72.).min(default_y)
+    }
+
+    pub fn dock_y(&self) -> f32 {
+        let home_y = self.home_dock_y();
         home_y - (home_y - 164.8) * self.drawer_progress()
     }
 
@@ -3129,7 +3152,11 @@ impl State {
                     .and_then(|position| self.preferences.widget_at(position))
                 {
                     self.overlay = Some(Overlay::WidgetOptions { cell });
-                    self.focus = Target::ConfigureWidget(widget);
+                    self.focus = if widget == HomeWidget::SystemStats {
+                        Target::MoveWidget(widget)
+                    } else {
+                        Target::ConfigureWidget(widget)
+                    };
                 } else {
                     self.open_widget_catalog(cell);
                 }
@@ -3178,6 +3205,9 @@ impl State {
                 }
             }
             Target::ConfigureWidget(widget) => {
+                if widget.kind() == HomeWidget::SystemStats {
+                    return vec![];
+                }
                 if self.page != Page::Settings {
                     self.open(2);
                 }

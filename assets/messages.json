@@ -6268,5 +6268,43 @@
     "ca": "No s’ha pogut canviar l’entrada de TV. És possible que aquest televisor no ho admeti.",
     "hu": "Nem sikerült módosítani a tévébemenetet. Lehet, hogy ez a tévé nem támogatja.",
     "bg": "Входът на телевизора не можа да се промени. Възможно е този телевизор да не го поддържа."
+  },
+  "systemStats": {
+    "en": "RAM & Storage",
+    "de": "RAM & Speicher",
+    "es": "RAM y almacenamiento",
+    "zh": "内存与存储",
+    "zh-tw": "記憶體與儲存空間",
+    "pt": "RAM e armazenamento",
+    "it": "RAM e archiviazione",
+    "ru": "ОЗУ и память",
+    "pl": "RAM i pamięć",
+    "fr": "RAM et stockage",
+    "vi": "RAM & Lưu trữ",
+    "nl": "RAM & opslag",
+    "sv": "RAM och lagring",
+    "cs": "RAM a úložiště",
+    "ca": "RAM i emmagatzematge",
+    "hu": "RAM és tárhely",
+    "bg": "RAM и памет"
+  },
+  "weatherStyleHourly": {
+    "en": "Hourly forecast",
+    "de": "Stündliche Vorhersage",
+    "es": "Pronóstico por horas",
+    "zh": "逐小时预报",
+    "zh-tw": "每小時預報",
+    "pt": "Previsão por hora",
+    "it": "Previsioni orarie",
+    "ru": "Почасовой прогноз",
+    "pl": "Prognoza godzinowa",
+    "fr": "Prévisions heure par heure",
+    "vi": "Dự báo theo giờ",
+    "nl": "Uurverwachting",
+    "sv": "Timprognos",
+    "cs": "Hodinová předpověď",
+    "ca": "Previsió per hores",
+    "hu": "Óránkénti előrejelzés",
+    "bg": "Почасова прогноза"
   }
 }
